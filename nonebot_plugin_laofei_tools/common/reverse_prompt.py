@@ -284,7 +284,12 @@ def _looks_like_refusal(text: str) -> bool:
     """
     if not text or len(text) > 600:
         return False
-    return bool(_REFUSAL_RE.search(text[:120]))
+    head = text[:120]
+    # 部分后端（Grok / Gemini 经代理）返回弯引号 U+2019 ’ / U+2018 ‘，
+    # 而 _REFUSAL_RE 中的 can't / won't / I'm 均为 ASCII 直引号 '，
+    # 不归一化会把 "I can’t help…" 误判为正常提示词并当结果返回，跳过后续兜底。
+    head = head.replace("\u2019", "'").replace("\u2018", "'")
+    return bool(_REFUSAL_RE.search(head))
 
 
 def _fallback_order(primary: str) -> tuple:
@@ -401,7 +406,13 @@ def _reverse_vision(gid: str, image_data: bytes, instruction: str) -> dict:
                 fb_res["fallback_from"] = provider
                 logger.info(f"[图反推] {provider} 保底成功：改用 {fb} 出词")
                 return fb_res
-        logger.warning(f"[图反推] {provider} 保底：无其他可用后端或均已失败，沿用主路径空结果")
+        logger.warning(f"[图反推] {provider} 保底：无其他可用后端或均被拦截/失败，判为拒绝出词")
+
+    # 所有后端均拒绝/失败时，绝不能把拒答话术当提示词返回（否则会看到
+    # "I can't help with…" 被原样发给用户）。返回空 text + 拦截标记，
+    # 由 handler 的失败分支给出友好提示。
+    if blocked or _looks_like_refusal(result.get("text") or ""):
+        return {**result, "text": "", "refusal_blocked": True}
 
     return result
 
@@ -799,13 +810,15 @@ async def handle_reverse_prompt(
             await matcher.finish(f"反推失败：{type(e).__name__} - {e}")
             return
 
-        if not prompt:
+        if not prompt or _looks_like_refusal(prompt):
             # 诊断：记录并向用户回显 finish_reason / 思考模式状态，便于排查
             fr = res.get("finish_reason")
             has_reason = res.get("has_reasoning")
             note = "（多为视觉模型 thinking 把结果写在 thought 段或安全过滤清空 content）"
-            if res.get("safety_blocked"):
-                note = "（安全过滤拦截）"
+            if res.get("safety_blocked") or res.get("refusal_blocked"):
+                note = "（安全过滤/政策拦截，所有后端均拒绝出词）"
+            elif _looks_like_refusal(prompt):
+                note = "（后端返回拒绝话术）"
             logger.warning(
                 f"图反推返回空内容: model={vision_model}, finish_reason={fr}, "
                 f"有思考内容={has_reason}{note}"
@@ -1221,12 +1234,14 @@ async def handle_reverse_ai_draw(
             await matcher.finish(f"反推失败：{type(e).__name__} - {e}")
             return
 
-        if not prompt:
+        if not prompt or _looks_like_refusal(prompt):
             fr = res.get("finish_reason")
             has_reason = res.get("has_reasoning")
             detail = f"（finish_reason={fr}，思考模式={has_reason}）"
-            if res.get("safety_blocked"):
-                detail = "（安全过滤拦截）"
+            if res.get("safety_blocked") or res.get("refusal_blocked"):
+                detail = "（安全过滤/政策拦截，所有后端均拒绝出词）"
+            elif _looks_like_refusal(prompt):
+                detail = "（后端返回拒绝话术）"
             _log_reverse({
                 "time": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "gid": gid, "uid": str(event.user_id),
