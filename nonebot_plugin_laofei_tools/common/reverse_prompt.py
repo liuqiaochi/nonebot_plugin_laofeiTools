@@ -345,7 +345,7 @@ def _reverse_vision_for(provider: str, gid: str, image_data: bytes, instruction:
             }
         ],
         temperature=0.5,
-        max_tokens=800,
+        max_tokens=2000,
         timeout=60,
     )
     if extra_body:
@@ -969,7 +969,7 @@ async def _optimize_prompt(raw: str, group_id: str = "") -> str:
             {"role": "user", "content": raw},
         ],
         temperature=0.3,
-        max_tokens=800,
+        max_tokens=2000,
         timeout=60,
     )
     # Grok 思考强度（提速）；DeepSeek 与非推理 Grok 模型自动为空

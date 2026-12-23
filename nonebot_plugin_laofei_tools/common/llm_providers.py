@@ -544,7 +544,7 @@ def gemini_native_reverse(gid: str, image_data: bytes, instruction: str, mime: s
     model = get_vision_model(gid, "reverse")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-    gen_config: dict = {"temperature": 0.5, "maxOutputTokens": 800}
+    gen_config: dict = {"temperature": 0.5, "maxOutputTokens": 2000}
     if any(mark in model.lower() for mark in _GEMINI_REASONING_MARKS):
         gen_config["thinkingConfig"] = {"thinkingBudget": 0}
 
