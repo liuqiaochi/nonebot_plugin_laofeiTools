@@ -609,12 +609,16 @@ async def handle_novelai(matcher: Matcher, bot: Bot, event: MessageEvent, args: 
 
 
 # ========== 供「反推AI图」复用的核心出图函数 ==========
-async def draw_prompt_to_image(bot, event, matcher, prompt: str):
+async def draw_prompt_to_image(bot, event, matcher, prompt: str, negative: str = "", extra_info: str = ""):
     """根据正面提示词直接调用 NovelAI 生成图片并以合并转发形式发送（与 ai画图 完全一致）。
 
-    供 reverse_prompt 的「反推AI图」指令复用：负面用默认、尺寸/模型/用户设置复用 ai画图 逻辑、
-    并发互斥复用 ai_draw_lock、发送方式同为合并转发。参数 prompt 为已反推/润色好的正面提示词。
+    供 reverse_prompt 的「反推AI图」指令复用：尺寸/模型/用户设置复用 ai画图 逻辑、
+    并发互斥复用 ai_draw_lock、发送方式同为合并转发。参数 prompt 为已反推/润色好的正面提示词；
+    negative 为原图元数据中的负面提示词（留空则用默认 UC）；extra_info 为附加参数展示行，
+    仅随合并转发显示，不进入出图请求。
     """
+    negative = (negative or "").strip()
+    extra_info = (extra_info or "").strip()
     api_key = _get_api_key()
     if not api_key:
         await matcher.finish(Message([
@@ -630,7 +634,7 @@ async def draw_prompt_to_image(bot, event, matcher, prompt: str):
 
     async with ai_draw_lock:
         payload = _build_payload(
-            prompt, "", _get_model(str(event.group_id)),
+            prompt, negative, _get_model(str(event.group_id)),
             DEFAULT_WIDTH, DEFAULT_HEIGHT, get_nai_draw_settings(str(event.user_id)),
         )
         headers = {
@@ -685,6 +689,11 @@ async def draw_prompt_to_image(bot, event, matcher, prompt: str):
             except Exception:
                 pass
             group_id = getattr(event, "group_id", None)
+            prompt_text = f"提示词：\n{prompt}"
+            if negative:
+                prompt_text += f"\n\n负面提示词：\n{negative}"
+            if extra_info:
+                prompt_text += f"\n\n{extra_info}"
             forward_msgs = [
                 {
                     "type": "node",
@@ -699,7 +708,7 @@ async def draw_prompt_to_image(bot, event, matcher, prompt: str):
                     "data": {
                         "name": bot_name,
                         "uin": bot.self_id,
-                        "content": str(MessageSegment.text(f"提示词：\n{prompt}")),
+                        "content": str(MessageSegment.text(prompt_text)),
                     },
                 },
             ]

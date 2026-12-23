@@ -654,10 +654,10 @@ async def _resolve_metadata_prompt(meta: dict, need_optimize: bool, group_id: st
     return prompt, optimized
 
 
-def _format_metadata_extras(meta: dict) -> str:
+def _format_metadata_extras(meta: dict, include_negative: bool = True) -> str:
     """把元数据中的负面/种子等整理成给人看的信息行（不进入提示词本体）。"""
     lines = []
-    if meta.get("negative"):
+    if include_negative and meta.get("negative"):
         lines.append(f"负面提示词：{meta['negative']}")
     for k in ("seed", "steps", "scale", "sampler", "model"):
         if meta.get(k) is not None:
@@ -1154,12 +1154,14 @@ async def handle_reverse_ai_draw(
             await matcher.finish("图片下载失败，请重试")
             return
 
-        # 3.0 先尝试读取 NovelAI 嵌入元数据；命中则跳过视觉反推，直接拿原图提示词出图
+        # 3.0 先尝试读取 NovelAI 嵌入元数据；命中则跳过视觉反推，直接拿原图提示词（含负面词）出图
         meta = _extract_nai_metadata(image_data)
         if meta and meta.get("prompt"):
             prompt, _ = await _resolve_metadata_prompt(meta, need_optimize, gid)
             if prompt:
                 prompt, _ = correct_nai_artist_strings(prompt)
+                negative = str(meta.get("negative") or "").strip()
+                extra_info = _format_metadata_extras(meta, include_negative=False)
                 _log_reverse({
                     "time": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "gid": gid, "uid": str(event.user_id),
@@ -1174,7 +1176,9 @@ async def handle_reverse_ai_draw(
                     "artist_fixed": True,
                     "status": "ok",
                 })
-                await draw_prompt_to_image(bot, event, matcher, prompt)
+                await draw_prompt_to_image(
+                    bot, event, matcher, prompt, negative=negative, extra_info=extra_info
+                )
                 return
 
         try:
